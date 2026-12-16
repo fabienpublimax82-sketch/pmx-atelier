@@ -4,7 +4,7 @@
    Ce n'est pas un secret : sans le code atelier, le script refuse tout.
    SEL : identique à SEL dans Code.gs. */
 window.PMX_CONFIG = {
-  VERSION: 'r3',
+  VERSION: 'r4',
   API: '',
   SEL: 'pmx-atelier|'
 };
