@@ -1,7 +1,7 @@
 {
   "name": "Publimax · Atelier",
   "short_name": "Atelier",
-  "description": "Fiches de process et photos par dossier (démo)",
+  "description": "Fiches de process et photos par dossier",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

@@ -101,3 +101,43 @@ td { padding: 7px 8px; border-bottom: 1px solid var(--gris-clair); vertical-alig
 .visio-bas b { display: block; } .visio-bas span { font-size: .85rem; opacity: .8; }
 .toast { position: fixed; left: 50%; bottom: max(20px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--gris-fonce); color: #fff; padding: 10px 16px; border-radius: 99px; z-index: 60; font-size: .9rem; box-shadow: 0 4px 16px rgba(0,0,0,.3); max-width: 90vw; }
 @media print { .barre, .pied-etape button, .toast { display: none; } body { background: #fff; } }
+
+/* ---------- r1 : vraie appli ---------- */
+.connexion { max-width: 460px; margin: 0 auto; padding: 48px 20px; text-align: center; }
+.logo-grand { width: 230px; max-width: 70%; }
+.connexion h1 { font-weight: 600; margin: 22px 0 18px; }
+.connexion form { display: grid; gap: 10px; }
+.connexion input { padding: 14px; border: 1px solid #c9cfce; border-radius: var(--rayon); font-size: 1.1rem; text-align: center; }
+.erreur { background: var(--rouge-pale); color: var(--rouge); border-radius: var(--rayon); padding: 10px; }
+.prenoms { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.carte-prenom { background: #fff; border: 2px solid var(--gris-clair); border-radius: var(--rayon); padding: 16px 8px; font-size: 1.1rem; font-weight: 600; color: var(--bleu-fonce); cursor: pointer; }
+.carte-prenom:active, .carte-prenom:hover { border-color: var(--bleu); }
+.bonjour { font-size: 1.1rem; margin: 4px 0 0; }
+.barre .envoi { margin-left: auto; font-size: .75rem; background: var(--orange); padding: 2px 9px; border-radius: 99px; white-space: nowrap; }
+.horsligne { background: #fff1dc; color: var(--orange); text-align: center; font-size: .85rem; padding: 6px; }
+.carte { display: block; background: #fff; border-radius: var(--rayon); padding: 12px 14px; margin-bottom: 8px; text-decoration: none; color: var(--gris-fonce); border-left: 4px solid var(--bleu); }
+.carte b { display: block; font-size: 1.1rem; color: var(--bleu-fonce); margin: 2px 0; }
+.carte .code, .entete .code { font-size: .78rem; color: var(--gris); }
+.sous { display: block; font-size: .88rem; color: var(--gris); }
+.postes { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.poste { font-size: .72rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: #fff1dc; color: var(--orange); }
+.poste.fait { background: #e3f1e8; color: var(--vert); }
+.attente { display: block; font-style: normal; font-size: .8rem; color: var(--orange); font-weight: 700; margin-top: 4px; }
+.entete { background: #fff; border-radius: var(--rayon); padding: 14px; }
+.entete h1 { margin: 6px 0 4px; font-size: 1.5rem; }
+.entete p { margin: 0 0 8px; color: var(--gris); }
+.entete dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 8px 0 0; font-size: .9rem; }
+.entete dt { color: var(--gris); } .entete dd { margin: 0; font-weight: 600; }
+.bloc { background: #fff; border-radius: var(--rayon); padding: 4px 14px; margin-top: 12px; }
+.puces { background: #fff; border-radius: var(--rayon); margin: 0; padding: 10px 14px 10px 30px; }
+.puces li { margin: 3px 0; }
+button.ref { display: block; margin-top: 8px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--gris-clair); color: var(--gris); cursor: pointer; min-height: 60px; width: 100%; max-width: 280px; }
+button.ref span { display: block; padding: 18px 10px; font-size: .85rem; }
+button.ref img { display: block; width: 100%; }
+.vignette .img { display: block; width: 100%; aspect-ratio: 1; background: var(--gris-clair); }
+.vignette .img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.vignette .leg { display: block; font-size: .72rem; padding: 4px 6px; color: var(--gris); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vignette.attente { opacity: .6; border: 2px dashed var(--orange); }
+.visio-img { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.visio-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.coches li { padding: 10px 12px; }
