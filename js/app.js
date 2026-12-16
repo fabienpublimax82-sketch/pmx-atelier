@@ -1,22 +1,26 @@
 /* =====================================================================
-   pmx-atelier · app.js — écrans (navigation par #)
-     connexion : code atelier, puis prénom
-     #/                accueil
+   pmx-atelier · app.js — écrans (même ergonomie que le Pilote des poseurs)
+     accès : écran photo + code atelier, puis prénom
+     #/ ou #/dossiers  dossiers en cours (Suivi_Production, lecture seule)
+     #/dossier/CLE     fiche dossier : livraison, postes, photos
      #/fiches          bibliothèque des fiches de process
      #/fiche/CODE      une fiche
-     #/dossiers        dossiers en cours (Suivi_Production, lecture seule)
-     #/dossier/CLE     photos du dossier
+     #/moi             réglages (prénom, actualiser, déconnexion)
    Fiches et photos sont deux fonctions séparées.
+   Bouton photo flottant : un appui = photo dans le dossier ouvert
+   (sur la liste : dans le dernier dossier ouvert).
    Entrée depuis le hub : ?dossier=N (pré-remplit la recherche).
    ===================================================================== */
 (function () {
   'use strict';
 
   var A = window.PMX_API, app = document.getElementById('app');
-  var D = null;            // { operateurs, dossiers, fiches, horsLigne }
+  var D = null;
   var filtre = new URLSearchParams(location.search).get('dossier') || '';
+  var choixListe = 'tous';
   var urlsLocales = [];
-  var ICO_CAM = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>';
+  var CLE_DERNIER = 'pmx-atelier-dernier';
+  var ICO_CAM = '<svg class="i" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>';
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -28,127 +32,231 @@
     var d = new Date(iso);
     return d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   }
-  function jourTri(s) { var m = String(s).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? m[3] + m[2].padStart(2, '0') + m[1].padStart(2, '0') : '99999999'; }
-  function liberer() { urlsLocales.forEach(function (u) { URL.revokeObjectURL(u); }); urlsLocales = []; }
+  function dateDe(s) { var m = String(s).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; }
+  function jours(s) {   // jours restants avant livraison (négatif = retard)
+    var d = dateDe(s); if (!d) return null;
+    var a = new Date(); a.setHours(0, 0, 0, 0);
+    return Math.round((d - a) / 864e5);
+  }
+  function urgence(s) { var j = jours(s); return j == null ? 'ok' : j < 0 ? 'res' : j <= 3 ? 'np' : 'ok'; }
+  function texteJours(s) {
+    var j = jours(s); if (j == null) return '';
+    return j < 0 ? 'Retard ' + (-j) + ' j' : j === 0 ? 'Aujourd\'hui' : 'J-' + j;
+  }
   function fait(p) { return /^fait/i.test(String(p.statut).trim()); }
+  function decoupeRef(ref) { var m = String(ref).match(/^(\d{5,})\s*(.*)$/); return m ? { num: m[1], nom: m[2] } : { num: '', nom: ref }; }
+  function refHtml(ref) { var r = decoupeRef(ref); return (r.num ? '<span class="num">' + esc(r.num) + '</span> ' : '') + esc(r.nom); }
+  function liberer() { urlsLocales.forEach(function (u) { URL.revokeObjectURL(u); }); urlsLocales = []; }
+  function dossierDe(cle) { return D.dossiers.filter(function (x) { return x.cle === cle; })[0]; }
+  function dernier() { try { return localStorage.getItem(CLE_DERNIER) || ''; } catch (e) { return ''; } }
 
-  function barre(retour, titre) {
-    return '<header class="barre">' +
-      (retour ? '<a class="retour" href="' + retour + '" aria-label="Retour">‹</a>' : '<img class="logo" src="img/logo-blanc.png" alt="Publimax">') +
-      '<span class="titre-barre">' + esc(titre) + '</span>' +
-      '<span class="envoi" id="envoi" hidden></span></header>' +
-      (A.demo() ? '<div class="bandeau-demo">Mode démo : dossiers fictifs, photos gardées sur ce téléphone</div>' : '') +
-      (D && D.horsLigne ? '<div class="horsligne">Hors ligne : données du ' + esc(dateFr(D.horsLigne)) + '</div>' : '');
+  /* ---------- écran d'accès (photo + carte blanche, comme le Pilote) ---------- */
+  function gate(contenu, splash) {
+    app.innerHTML = '<div id="gate"' + (splash ? ' class="splash"' : '') + '><div class="gbg"></div>' +
+      '<div id="gsplash"><img src="img/logo-blanc.png" alt="Publimax"><div class="gbar"><i></i></div><div class="gtag">Bonne prod,<br><b>l\'atelier !</b></div></div>' +
+      '<div class="gate-box"><img class="glogo" src="img/logo.png" alt="Publimax">' + contenu + '</div></div>';
+    if (splash) {
+      try { sessionStorage.setItem('pmx-atelier-splash', '1'); } catch (e) {}
+      setTimeout(function () { var g = $('gate'); if (g) g.classList.add('sout'); }, 1300);
+      setTimeout(function () { var g = $('gate'); if (g) g.classList.remove('splash', 'sout'); }, 1800);
+    }
   }
 
-  /* ---------- connexion ---------- */
   function ecranCode(msg) {
-    app.innerHTML = '<main class="connexion"><img class="logo-grand" src="img/logo.png" alt="Publimax">' +
-      '<h1>Atelier</h1>' + (msg ? '<p class="erreur">' + esc(msg) + '</p>' : '') +
-      (A.demo() ? '<p class="info">Mode démo : le code est <b>' + esc(window.PMX_SIMU.CODE) + '</b></p>' : '') +
-      '<form id="f"><input id="code" type="password" autocomplete="current-password" placeholder="Code atelier" required>' +
-      '<button class="bouton grand">Entrer</button></form></main>';
+    var splash = false; try { splash = !sessionStorage.getItem('pmx-atelier-splash'); } catch (e) {}
+    gate('<h2>Bonne prod, l\'atelier !</h2><p class="gsub">Photos des dossiers et fiches de process</p>' +
+      '<form class="gcard" id="f">' + (A.demo() ? '<div class="gdemo">Mode démo : le code est <b>' + esc(window.PMX_SIMU.CODE) + '</b></div>' : '') +
+      '<label class="t" for="code">Code d\'accès</label>' +
+      '<input class="code" id="code" type="text" inputmode="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">' +
+      '<label class="gshow"><input type="checkbox" id="voir"> Afficher le code</label>' +
+      '<button class="btn big" id="go">Se connecter ›</button><p class="gmsg" id="msg">' + esc(msg || '') + '</p></form>', splash);
+    $('voir').onchange = function () { $('code').classList.toggle('vis', this.checked); };
     $('f').onsubmit = function (e) {
       e.preventDefault();
-      var b = this.querySelector('button'); b.disabled = true; b.textContent = 'Vérification…';
-      A.connecter($('code').value.trim()).then(function (d) { D = d; ecranPrenom(); })
+      var c = $('code').value.trim();
+      if (!c) { $('msg').textContent = 'Saisis le code d\'accès.'; return; }
+      $('go').disabled = true; $('go').textContent = 'Vérification…';
+      A.connecter(c).then(function (d) { D = d; ecranPrenom(); })
         .catch(function (err) { ecranCode(/fetch|network/i.test(err.message) ? 'Pas de réseau.' : err.message); });
     };
   }
 
   function ecranPrenom() {
-    app.innerHTML = '<main class="connexion"><img class="logo-grand" src="img/logo.png" alt="Publimax"><h1>Qui es-tu ?</h1>' +
-      '<div class="prenoms">' + D.operateurs.map(function (p) { return '<button class="carte-prenom" data-p="' + esc(p) + '">' + esc(p) + '</button>'; }).join('') +
-      '</div><p class="petit">Ton prénom signe tes photos.</p></main>';
-    [].forEach.call(document.querySelectorAll('.carte-prenom'), function (b) {
+    gate('<h2>Qui es-tu ?</h2><p class="gsub">Ton prénom signe tes photos.</p><div class="gcard"><div class="prenoms">' +
+      D.operateurs.map(function (p) { return '<button data-p="' + esc(p) + '">' + esc(p) + '</button>'; }).join('') + '</div></div>');
+    [].forEach.call(document.querySelectorAll('.prenoms button'), function (b) {
       b.onclick = function () {
         A.majSession({ prenom: b.getAttribute('data-p') });
-        if (filtre) location.hash = '#/dossiers'; else if (location.hash) location.hash = '#/';
-        route(); A.envoyer();
+        if (location.hash !== '#/dossiers') location.hash = '#/dossiers'; else route();
+        A.envoyer();
       };
     });
   }
 
-  /* ---------- accueil ---------- */
-  function ecranAccueil() {
-    app.innerHTML = barre(null, 'Atelier') + '<main class="page">' +
-      '<p class="bonjour">Salut <b>' + esc(A.session().prenom) + '</b></p>' +
-      '<div class="grandes">' +
-      '<a class="grande" href="#/dossiers">' + ICO_CAM + '<b>Photos dossiers</b><span>Ce que tu as produit, rangé par dossier</span></a>' +
-      '<a class="grande" href="#/fiches"><b>Fiches de process</b><span>Comment on fabrique : étapes, réglages, contrôles</span></a>' +
-      '</div>' +
-      '<p class="petit"><button class="lien" id="actu">Actualiser</button> · <button class="lien" id="qui">Changer de prénom</button> · ' +
-      '<button class="lien" id="sortir">Se déconnecter</button></p>' +
-      (A.demo() ? '<p class="petit"><button class="lien" id="raz">Effacer les photos de démo</button></p>' : '') +
-      '<p class="petit">Version ' + esc(window.PMX_CONFIG.VERSION) + (A.demo() ? ' · démo' : '') + ' · <a href="https://fabienpublimax82-sketch.github.io/pmx-hub/">Hub</a></p></main>';
-    $('actu').onclick = function () { recharger(true); };
-    $('qui').onclick = function () { A.majSession({ prenom: '' }); ecranPrenom(); };
-    $('sortir').onclick = function () {
-      A.enAttente().catch(function () { return []; }).then(function (l) {
-        if (l.length && !confirm(l.length + ' photo(s) pas encore envoyée(s). Elles partiront à la prochaine connexion. Se déconnecter ?')) return;
-        A.deconnecter(); D = null; ecranCode();
-      });
-    };
-    if ($('raz')) $('raz').onclick = function () {
-      if (confirm('Effacer toutes les photos de démo de ce téléphone ?')) window.PMX_SIMU.toutEffacer().then(function () { toast('Photos de démo effacées'); });
-    };
+  /* ---------- cadre commun : en-tête, onglets, bouton photo ---------- */
+  function cadre(onglet, haut, corps, fab) {
+    var s = A.session();
+    app.innerHTML = '<div class="wrap">' +
+      '<header class="head"><div class="logos"><img src="img/logo.png" alt="Publimax"><h1>Atelier</h1></div>' +
+      '<div class="sync"><span class="dot" id="dot"></span><span id="etat">…</span>' +
+      '<a class="qui" href="#/moi"><b>' + esc(s.prenom) + '</b> ▾</a></div></header>' +
+      (A.demo() ? '<div class="demo-bar">Mode démo : dossiers fictifs, photos gardées sur ce téléphone</div>' : '') +
+      (D.horsLigne ? '<div class="demo-bar">Hors réseau : données du ' + esc(dateFr(D.horsLigne)) + '</div>' : '') +
+      '<div class="top"><nav class="tabs"><a class="tab' + (onglet === 'dossiers' ? ' on' : '') + '" href="#/dossiers">' + ICO_CAM + ' Dossiers</a>' +
+      '<a class="tab' + (onglet === 'fiches' ? ' on' : '') + '" href="#/fiches">Fiches de process</a></nav>' + (haut || '') + '</div>' +
+      corps + '</div>' + (fab || '');
     majEnvoi();
   }
 
+  function boutonsPhoto(d, etiquette) {
+    return '<button class="btn sec gal" id="gal">Galerie</button>' +
+      '<button class="fab" id="fab" aria-label="Prendre une photo">' + ICO_CAM + (etiquette ? '<span class="lbl">' + esc(etiquette) + '</span>' : '') + '</button>';
+  }
+  function brancherPhoto(d) {
+    if ($('fab')) $('fab').onclick = function () { prendre(d, true); };
+    if ($('gal')) $('gal').onclick = function () { prendre(d, false); };
+  }
+
+  /* ---------- dossiers ---------- */
+  function ecranDossiers() {
+    var l = D.dossiers.slice().sort(function (a, b) { return (jours(a.livraison) == null ? 1e4 : jours(a.livraison)) - (jours(b.livraison) == null ? 1e4 : jours(b.livraison)); });
+    var der = dossierDe(dernier());
+    A.enAttente().catch(function () { return []; }).then(function (att) {
+      var n = {}; att.forEach(function (x) { n[x.ref] = (n[x.ref] || 0) + 1; });
+      cadre('dossiers',
+        '<input class="search" id="q" type="search" placeholder="N° de dossier ou client" value="' + esc(filtre) + '">' +
+        '<div class="chips">' + [['tous', 'Tous'], ['retard', 'En retard'], ['proche', '≤ 3 jours']].map(function (c) {
+          return '<button class="chip' + (choixListe === c[0] ? ' on' : '') + '" data-c="' + c[0] + '">' + c[1] + '</button>';
+        }).join('') + '</div>',
+        '<div class="zone"><h2>Dossiers en cours</h2></div><div id="liste">' + l.map(function (d) {
+          var f = d.postes.filter(fait).length, t = d.postes.length, u = urgence(d.livraison);
+          return '<a class="item ' + u + '" data-u="' + u + '" data-t="' + esc((d.reference + ' ' + d.client).toLowerCase()) + '" href="#/dossier/' + encodeURIComponent(d.cle) + '">' +
+            '<span class="l1"><span class="ref">' + refHtml(d.reference) + '</span><span class="badge ' + (u === 'ok' ? 'ok' : u) + '">' + esc(texteJours(d.livraison) || '—') + '</span></span>' +
+            '<span class="sub">' + esc(d.client) + (d.livraison ? ' · livraison ' + esc(d.livraison) : '') + '</span>' +
+            '<span class="prog"><span class="bar"><i style="width:' + (t ? Math.round(100 * f / t) : 0) + '%"></i></span>' + f + '/' + t + ' postes</span>' +
+            (n[d.reference] ? '<span class="badge">' + n[d.reference] + ' photo(s) à envoyer</span>' : '') + '</a>';
+        }).join('') + '</div><div class="vide" id="rien" hidden>Aucun dossier ne correspond.</div>',
+        der ? boutonsPhoto(der, 'Photo · ' + (decoupeRef(der.reference).num || der.reference)) : '');
+      if (der) brancherPhoto(der);
+      function appliquer() {
+        var q = $('q').value.trim().toLowerCase(), vus = 0; filtre = $('q').value;
+        [].forEach.call(document.querySelectorAll('#liste .item'), function (c) {
+          var u = c.getAttribute('data-u');
+          c.hidden = (q && c.getAttribute('data-t').indexOf(q) < 0) || (choixListe === 'retard' && u !== 'res') || (choixListe === 'proche' && u === 'ok');
+          if (!c.hidden) vus++;
+        });
+        $('rien').hidden = vus > 0;
+      }
+      $('q').oninput = appliquer;
+      [].forEach.call(document.querySelectorAll('.chip'), function (b) {
+        b.onclick = function () { choixListe = b.getAttribute('data-c'); [].forEach.call(document.querySelectorAll('.chip'), function (x) { x.classList.toggle('on', x === b); }); appliquer(); };
+      });
+      appliquer();
+    });
+  }
+
+  function ecranDossier(cle) {
+    var d = dossierDe(cle);
+    if (!d) { cadre('dossiers', '', '<div class="vide">Ce dossier n\'est plus dans le Suivi (terminé ou archivé).<br><a href="#/dossiers">‹ Retour aux dossiers</a></div>'); return; }
+    try { localStorage.setItem(CLE_DERNIER, cle); } catch (e) {}
+    liberer();
+    var f = d.postes.filter(fait).length, t = d.postes.length, u = urgence(d.livraison);
+    cadre('dossiers', '<a class="btn sec small" href="#/dossiers" style="align-self:flex-start">‹ Dossiers</a>',
+      '<section class="fd"><div class="ref">' + refHtml(d.reference) + '</div><div class="cli">' + esc(d.client) + '</div>' +
+      (d.livraison ? '<div class="livr ' + u + '"><div><span>Livraison</span><br><b>' + esc(d.livraison) + '</b></div><div class="j">' + esc(texteJours(d.livraison)) + '</div></div>' : '') +
+      '<div class="kpis"><div class="ok"><b>' + f + '/' + t + '</b><span>Postes faits</span></div>' +
+      '<div class="ac"><b id="k-ph">…</b><span>Photos</span></div><div class="np"><b id="k-att">0</b><span>À envoyer</span></div></div>' +
+      '<div class="prog"><span class="bar"><i style="width:' + (t ? Math.round(100 * f / t) : 0) + '%"></i></span>' + (t ? Math.round(100 * f / t) : 0) + ' %</div></section>' +
+      '<div class="ray">Photos <span class="mute" style="text-transform:none;letter-spacing:0;font-weight:600">' + (A.demo() ? 'démo : sur ce téléphone' : 'sur le Drive') + '</span></div>' +
+      '<div class="com"><input id="com" placeholder="Commentaire pour la prochaine photo (facultatif)" maxlength="300"></div>' +
+      '<div id="attente"></div><div id="photos"><div class="vide">Chargement des photos…</div></div>' +
+      '<div class="ray">Postes</div><div class="postes">' + d.postes.map(function (p) {
+        return '<div class="poste' + (fait(p) ? ' fait' : '') + '"><div><b>' + esc(p.fiche) + '</b>' + (p.operateur ? '<small>' + esc(p.operateur) + '</small>' : '') + '</div>' +
+          '<span class="badge ' + (fait(p) ? 'ok' : '') + '">' + (fait(p) ? 'Fait' : 'À faire') + '</span></div>';
+      }).join('') + '</div>',
+      boutonsPhoto(d, ''));
+    brancherPhoto(d);
+    afficherAttente(d);
+    var ici = location.hash;
+    A.photos(d.reference).then(function (l) {
+      if (location.hash !== ici || !$('photos')) return;
+      $('k-ph').textContent = l.length;
+      $('photos').innerHTML = l.length ? '<div class="galerie">' + l.map(function (p) {
+        return '<button class="ph" data-id="' + esc(p.id) + '"><span class="img"></span><span class="leg"><b>' + esc(p.auteur) + '</b> · ' + esc(dateFr(p.date)) + (p.commentaire ? ' · ' + esc(p.commentaire) : '') + '</span></button>';
+      }).join('') + '</div>' : '<div class="vide">Pas encore de photo. Appuie sur le bouton ' + ICO_CAM + ' en bas.</div>';
+      [].forEach.call(document.querySelectorAll('#photos .ph'), function (b) {
+        var p = l.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
+        A.image(p.id, true).then(function (u) { b.querySelector('.img').innerHTML = '<img src="' + u + '" alt="">'; }).catch(function () {});
+        b.onclick = function () { voir(p, d); };
+      });
+    }).catch(function (e) {
+      if ($('k-ph')) $('k-ph').textContent = '?';
+      if ($('photos')) $('photos').innerHTML = '<div class="vide">Photos indisponibles (' + esc(e.message) + '). Tu peux quand même en prendre : elles partiront plus tard.</div>';
+    });
+  }
+
+  function afficherAttente(d) {
+    A.enAttente(d.reference).then(function (l) {
+      if ($('k-att')) $('k-att').textContent = l.length;
+      var z = $('attente'); if (!z) return;
+      z.innerHTML = l.length ? '<div class="galerie">' + l.map(function (x) {
+        var u = URL.createObjectURL(x.blob); urlsLocales.push(u);
+        return '<div class="ph pend"><span class="img"><img src="' + u + '" alt=""></span><span class="leg">En attente d\'envoi…</span></div>';
+      }).join('') + '</div>' : '';
+    }).catch(function () {});
+  }
+
   /* ---------- fiches de process ---------- */
-  var STATUTS = { 'validee': 'ok', 'a valider': 'att', 'brouillon': 'gris' };
+  var STATUTS = { 'validee': 'ok', 'a valider': '', 'brouillon': 'gris' };
   function pastille(s) {
     var k = String(s || 'Brouillon').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    return '<span class="pill ' + (STATUTS[k] || 'gris') + '">' + esc(s || 'Brouillon') + '</span>';
+    return '<span class="badge ' + (k in STATUTS ? STATUTS[k] : 'gris') + '">' + esc(s || 'Brouillon') + '</span>';
   }
   function fiche(code) { return D.fiches.filter(function (f) { return f.code === code; })[0]; }
 
   function ecranFiches() {
     var fam = {};
     D.fiches.forEach(function (f) { (fam[f.famille] = fam[f.famille] || []).push(f); });
-    app.innerHTML = barre('#/', 'Fiches de process') + '<main class="page">' +
-      '<input class="recherche" id="q" type="search" placeholder="Chercher une fiche">' +
-      (D.fiches.length ? '' : '<p class="petit">Aucune fiche pour l\'instant.</p>') +
+    cadre('fiches', '<input class="search" id="q" type="search" placeholder="Chercher une fiche">',
+      (D.fiches.length ? '' : '<div class="vide">Aucune fiche pour l\'instant.</div>') +
       Object.keys(fam).sort().map(function (k) {
-        return '<h2>' + esc(k) + '</h2>' + fam[k].map(function (f) {
-          return '<a class="carte" data-t="' + esc((f.code + ' ' + f.titre + ' ' + f.famille + ' ' + f.resume).toLowerCase()) + '" href="#/fiche/' + encodeURIComponent(f.code) + '">' +
-            '<span class="code">' + esc(f.code) + (f.version ? ' · ' + esc(f.version) : '') + '</span> ' + pastille(f.statut) +
-            '<b>' + esc(f.titre) + '</b><span class="sous">' + esc(f.resume) + '</span></a>';
-        }).join('');
-      }).join('') + '</main>';
+        return '<div class="zone"><h2>' + esc(k) + '</h2></div><div>' + fam[k].map(function (f) {
+          return '<a class="fiche-item" data-t="' + esc((f.code + ' ' + f.titre + ' ' + f.famille + ' ' + f.resume).toLowerCase()) + '" href="#/fiche/' + encodeURIComponent(f.code) + '">' +
+            '<span style="display:flex;justify-content:space-between;gap:8px"><b>' + esc(f.titre) + '</b>' + pastille(f.statut) + '</span>' +
+            '<span class="code">' + esc(f.code) + (f.version ? ' · ' + esc(f.version) : '') + '</span><span class="mute">' + esc(f.resume) + '</span></a>';
+        }).join('') + '</div>';
+      }).join(''));
     $('q').oninput = function () {
       var q = this.value.trim().toLowerCase();
-      [].forEach.call(document.querySelectorAll('.carte'), function (c) { c.hidden = q && c.getAttribute('data-t').indexOf(q) < 0; });
+      [].forEach.call(document.querySelectorAll('.fiche-item'), function (c) { c.hidden = q && c.getAttribute('data-t').indexOf(q) < 0; });
     };
   }
 
-  function liste(titre, l, cls) {
-    return l && l.length ? '<h2>' + titre + '</h2><ul class="' + (cls || 'puces') + '">' + l.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '';
+  function liste(titre, l) {
+    return l && l.length ? '<div class="ray">' + titre + '</div><div class="liste"><ul>' + l.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '';
   }
 
   function ecranFiche(code) {
     var f = fiche(code);
-    if (!f) { app.innerHTML = barre('#/fiches', 'Fiche') + '<main class="page"><p>Fiche introuvable.</p></main>'; return; }
-    app.innerHTML = barre('#/fiches', f.code) + '<main class="page">' +
-      '<div class="entete"><span class="code">' + esc(f.code) + (f.version ? ' · ' + esc(f.version) : '') + (f.date ? ' du ' + esc(f.date) : '') + '</span> ' + pastille(f.statut) +
+    if (!f) { cadre('fiches', '', '<div class="vide">Fiche introuvable.</div>'); return; }
+    cadre('fiches', '<a class="btn sec small" href="#/fiches" style="align-self:flex-start">‹ Fiches</a>',
+      '<section class="fx"><span class="mono mute">' + esc(f.code) + (f.version ? ' · ' + esc(f.version) : '') + (f.date ? ' du ' + esc(f.date) : '') + '</span> ' + pastille(f.statut) +
       '<h1>' + esc(f.titre) + '</h1><p>' + esc(f.resume) + '</p>' +
       '<dl><dt>Famille</dt><dd>' + esc(f.famille) + '</dd>' + (f.tempsType ? '<dt>Temps type</dt><dd>' + esc(f.tempsType) + '</dd>' : '') +
-      '<dt>Rédigé par</dt><dd>' + esc(f.redige || '—') + '</dd><dt>Validé par</dt><dd>' + esc(f.valide || '—') + '</dd></dl></div>' +
+      '<dt>Rédigé par</dt><dd>' + esc(f.redige || '—') + '</dd><dt>Validé par</dt><dd>' + esc(f.valide || '—') + '</dd></dl></section>' +
       (f.critiques.length ? '<div class="crit"><h3>⚠ À lire avant de commencer</h3><ul>' + f.critiques.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul></div>' : '') +
-      (f.oui || f.non ? '<div class="bloc">' + (f.oui ? '<p><b class="ok">✔ Oui</b> ' + esc(f.oui) + '</p>' : '') + (f.non ? '<p><b class="ko">✘ Non</b> ' + esc(f.non) + '</p>' : '') + '</div>' : '') +
+      (f.oui || f.non ? '<div class="liste" style="border-top:1px solid var(--line)">' + (f.oui ? '<p style="margin:4px 0"><span class="ok-t">✔ Oui</span> ' + esc(f.oui) + '</p>' : '') + (f.non ? '<p style="margin:4px 0"><span class="ko-t">✘ Non</span> ' + esc(f.non) + '</p>' : '') + '</div>' : '') +
       liste('Matières et outillage', f.matieres) +
-      (f.epi.length ? '<h2>Sécurité</h2><p>' + f.epi.map(function (e) { return '<span class="tag">' + esc(e) + '</span>'; }).join('') + '</p>' : '') +
-      (f.etapes.length ? '<h2>Étapes</h2>' : '') +
+      (f.epi.length ? '<div class="ray">Sécurité</div><div class="liste">' + f.epi.map(function (e) { return '<span class="tag">' + esc(e) + '</span>'; }).join('') + '</div>' : '') +
+      (f.etapes.length ? '<div class="zone"><h2>Étapes</h2></div>' : '') +
       f.etapes.map(function (e) {
-        return '<section class="etape"><div class="num">' + esc(e.n) + '</div><div class="corps"><h3>' + esc(e.poste) + '</h3>' +
+        return '<section class="etape"><div class="n">' + esc(e.n) + '</div><div><h3>' + esc(e.poste) + '</h3>' +
           '<ul>' + e.ops.map(function (o) { return '<li>' + esc(o) + '</li>'; }).join('') + '</ul>' +
           (e.reglages ? '<p><b>Réglages :</b> ' + esc(e.reglages) + '</p>' : '') +
           (e.controle ? '<p class="ctl"><b>Contrôle :</b> ' + esc(e.controle) + '</p>' : '') +
-          (e.ref ? '<button class="ref" data-id="' + esc(e.ref) + '"><span>Photo de référence…</span></button>' : '') +
-          '</div></section>';
+          (e.ref ? '<button class="ref" data-id="' + esc(e.ref) + '"><span>Photo de référence…</span></button>' : '') + '</div></section>';
       }).join('') +
-      liste('Défauts fréquents', f.defauts) + liste('Contrôle final', f.controleFinal, 'coches') + liste('Historique', f.historique, 'puces petit') +
-      '</main>';
+      liste('Défauts fréquents', f.defauts) + liste('Contrôle final', f.controleFinal) + liste('Historique', f.historique));
     [].forEach.call(document.querySelectorAll('button.ref'), function (b) {
       var id = b.getAttribute('data-id');
       A.image(id, true).then(function (u) { b.innerHTML = '<img src="' + u + '" alt="Photo de référence">'; })
@@ -157,73 +265,26 @@
     });
   }
 
-  /* ---------- dossiers ---------- */
-  function ecranDossiers() {
-    var l = D.dossiers.slice().sort(function (a, b) { return jourTri(a.livraison) < jourTri(b.livraison) ? -1 : 1; });
-    A.enAttente().catch(function () { return []; }).then(function (att) {
-      var n = {}; att.forEach(function (x) { n[x.ref] = (n[x.ref] || 0) + 1; });
-      app.innerHTML = barre('#/', 'Dossiers en cours') + '<main class="page">' +
-        '<input class="recherche" id="q" type="search" placeholder="N° ou client" value="' + esc(filtre) + '">' +
-        l.map(function (d) {
-          return '<a class="carte" data-t="' + esc((d.reference + ' ' + d.client).toLowerCase()) + '" href="#/dossier/' + encodeURIComponent(d.cle) + '">' +
-            '<b>' + esc(d.reference) + '</b><span class="sous">' + esc(d.client) + (d.livraison ? ' · livraison ' + esc(d.livraison) : '') + '</span>' +
-            '<span class="postes">' + d.postes.map(function (p) { return '<span class="poste' + (fait(p) ? ' fait' : '') + '">' + esc(p.fiche) + '</span>'; }).join('') + '</span>' +
-            (n[d.reference] ? '<em class="attente">' + n[d.reference] + ' photo(s) à envoyer</em>' : '') + '</a>';
-        }).join('') +
-        (l.length ? '' : '<p class="petit">Aucun dossier en cours dans le Suivi.</p>') +
-        '<p class="petit" id="rien" hidden>Aucun dossier ne correspond.</p></main>';
-      function appliquer() {
-        var q = $('q').value.trim().toLowerCase(), vus = 0; filtre = $('q').value;
-        [].forEach.call(document.querySelectorAll('.carte'), function (c) { c.hidden = q && c.getAttribute('data-t').indexOf(q) < 0; if (!c.hidden) vus++; });
-        $('rien').hidden = !(q && !vus);
-      }
-      $('q').oninput = appliquer; appliquer();
-      majEnvoi();
-    });
-  }
-
-  function ecranDossier(cle) {
-    var d = D.dossiers.filter(function (x) { return x.cle === cle; })[0];
-    if (!d) { app.innerHTML = barre('#/dossiers', 'Dossier') + '<main class="page"><p>Ce dossier n\'est plus dans le Suivi (terminé ou archivé).</p></main>'; return; }
-    liberer();
-    app.innerHTML = barre('#/dossiers', d.reference) + '<main class="page">' +
-      '<div class="entete-dossier"><b>' + esc(d.reference) + '</b><span>' + esc(d.client) + (d.livraison ? ' · livraison ' + esc(d.livraison) : '') + '</span>' +
-      '<span class="postes">' + d.postes.map(function (p) {
-        return '<span class="poste' + (fait(p) ? ' fait' : '') + '">' + esc(p.fiche) + (p.operateur ? ' · ' + esc(p.operateur) : '') + '</span>';
-      }).join('') + '</span></div>' +
-      '<input class="champ" id="com" placeholder="Commentaire (facultatif)" maxlength="300">' +
-      '<div class="actions"><button class="bouton grand" id="cam">' + ICO_CAM + ' Prendre une photo</button>' +
-      '<button class="bouton secondaire" id="gal">Galerie</button></div>' +
-      '<div id="attente"></div><h2 id="titre-photos">Photos</h2><div id="photos"><p class="petit">Chargement…</p></div></main>';
-    $('cam').onclick = function () { prendre(d, true); };
-    $('gal').onclick = function () { prendre(d, false); };
-    afficherAttente(d);
-    var ici = location.hash;
-    A.photos(d.reference).then(function (l) {
-      if (location.hash !== ici || !$('photos')) return;
-      $('titre-photos').textContent = l.length + ' photo' + (l.length > 1 ? 's' : '') + (A.demo() ? ' (démo, sur ce téléphone)' : ' sur le Drive');
-      $('photos').innerHTML = l.length ? '<div class="galerie">' + l.map(function (p) {
-        return '<button class="vignette" data-id="' + esc(p.id) + '"><span class="img"></span><span class="leg">' + esc(p.auteur) + ' · ' + esc(dateFr(p.date)) + '</span></button>';
-      }).join('') + '</div>' : '<p class="petit">Pas encore de photo pour ce dossier.</p>';
-      [].forEach.call(document.querySelectorAll('#photos .vignette'), function (b) {
-        var p = l.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
-        A.image(p.id, true).then(function (u) { b.querySelector('.img').innerHTML = '<img src="' + u + '" alt="">'; }).catch(function () {});
-        b.onclick = function () { voir(p, d); };
+  /* ---------- réglages ---------- */
+  function ecranMoi() {
+    cadre('', '', '<section class="menu"><h2 style="margin:0;color:var(--acc-f)">' + esc(A.session().prenom) + '</h2>' +
+      '<button class="btn big" id="actu">Actualiser les dossiers</button>' +
+      '<button class="btn big sec" id="qui">Changer de prénom</button>' +
+      (A.demo() ? '<button class="btn big sec" id="raz" style="color:var(--res)">Effacer les photos de démo</button>' : '') +
+      '<button class="btn big sec" id="sortir" style="color:var(--res)">Se déconnecter</button>' +
+      '<p class="mute">Pour l\'installer : Android (Chrome) menu ⋮ → « Installer l\'application » ; iPhone (Safari) Partager → « Sur l\'écran d\'accueil ».</p>' +
+      '<p class="mute">Atelier ' + esc(window.PMX_CONFIG.VERSION) + (A.demo() ? ' · démo' : '') + ' · <a href="https://fabienpublimax82-sketch.github.io/pmx-hub/">Hub</a></p></section>');
+    $('actu').onclick = function () { recharger(true); };
+    $('qui').onclick = function () { A.majSession({ prenom: '' }); ecranPrenom(); };
+    if ($('raz')) $('raz').onclick = function () {
+      if (confirm('Effacer toutes les photos de démo de ce téléphone ?')) window.PMX_SIMU.toutEffacer().then(function () { toast('Photos de démo effacées'); });
+    };
+    $('sortir').onclick = function () {
+      A.enAttente().catch(function () { return []; }).then(function (l) {
+        if (l.length && !confirm(l.length + ' photo(s) pas encore envoyée(s). Elles partiront à la prochaine connexion. Se déconnecter ?')) return;
+        A.deconnecter(); D = null; ecranCode();
       });
-    }).catch(function (e) {
-      if (!$('photos')) return;
-      $('photos').innerHTML = '<p class="petit">Photos du Drive indisponibles (' + esc(e.message) + '). Tu peux quand même en prendre : elles partiront plus tard.</p>';
-    });
-  }
-
-  function afficherAttente(d) {
-    A.enAttente(d.reference).then(function (l) {
-      var z = $('attente'); if (!z) return;
-      z.innerHTML = l.length ? '<h2>' + l.length + ' en attente d\'envoi</h2><div class="galerie">' + l.map(function (x) {
-        var u = URL.createObjectURL(x.blob); urlsLocales.push(u);
-        return '<div class="vignette attente"><span class="img"><img src="' + u + '" alt=""></span><span class="leg">En attente…</span></div>';
-      }).join('') + '</div>' : '';
-    }).catch(function () {});
+    };
   }
 
   /* ---------- prise de photo ---------- */
@@ -238,36 +299,42 @@
     toast('Préparation…');
     fs.reduce(function (p, f) { return p.then(function () { return A.mettreEnFile(f, infos); }); }, Promise.resolve())
       .then(function () {
-        toast(fs.length > 1 ? fs.length + ' photos prêtes, envoi…' : 'Photo prête, envoi…');
-        route(); A.envoyer();
+        toast((fs.length > 1 ? fs.length + ' photos' : 'Photo') + ' · ' + (decoupeRef(infos.ref).num || infos.ref) + ' · envoi…');
+        if (/^#\/dossier\//.test(location.hash)) route(); else majEnvoi();
+        A.envoyer();
       }).catch(function (e) { toast('Erreur : ' + e.message); });
   }
   inCam.onchange = recu; inGal.onchange = recu;
 
+  var envoiEnCours = false;
   A.surChangement(function (info) {
     if (info.erreur && info.erreur.code === 'code') { A.deconnecter(); D = null; ecranCode('Le code atelier a changé, retape-le.'); return; }
+    envoiEnCours = !info.fin;
     if (info.fin && info.n) { toast(info.n > 1 ? info.n + ' photos envoyées' : 'Photo envoyée'); if (/^#\/dossier\//.test(location.hash)) route(); }
     majEnvoi();
   });
   function majEnvoi() {
-    A.enAttente().then(function (l) {
-      var e = $('envoi'); if (!e) return;
-      e.hidden = !l.length; e.textContent = l.length + ' à envoyer';
-    }).catch(function () {});
+    A.enAttente().catch(function () { return []; }).then(function (l) {
+      var dot = $('dot'), t = $('etat'); if (!dot) return;
+      dot.className = 'dot ' + (envoiEnCours ? 'busy' : !navigator.onLine ? 'off' : l.length ? 'busy' : 'on');
+      t.textContent = !navigator.onLine ? (l.length ? 'Hors réseau · ' + l.length + ' à envoyer' : 'Hors réseau') :
+        l.length ? l.length + ' photo(s) à envoyer…' : (A.demo() ? 'Tout est enregistré' : 'Tout est envoyé au bureau');
+    });
   }
+  window.addEventListener('online', majEnvoi); window.addEventListener('offline', majEnvoi);
 
   /* ---------- visionneuse ---------- */
   function voir(p, d) {
     var v = $('visio');
     v.innerHTML = '<div class="visio-haut"><button id="v-x" aria-label="Fermer">✕</button></div><div class="visio-img" id="v-img"><p>Chargement…</p></div>' +
       '<div class="visio-bas"><b>' + esc(p.commentaire || (d ? d.reference : '')) + '</b><span>' + esc(p.auteur ? p.auteur + ' · ' : '') + (p.date ? esc(dateFr(p.date)) : '') + '</span>' +
-      (d && p.auteur && p.auteur === A.session().prenom ? '<div class="actions"><button class="bouton danger" id="v-suppr">Supprimer ma photo</button></div>' : '') + '</div>';
+      (d && p.auteur && p.auteur === A.session().prenom ? '<button class="btn danger" id="v-suppr" style="align-self:flex-start;margin-top:6px">Supprimer ma photo</button>' : '') + '</div>';
     v.hidden = false;
     A.image(p.id, false).then(function (u) { if (!v.hidden && $('v-img')) $('v-img').innerHTML = '<img src="' + u + '" alt="">'; })
       .catch(function (e) { if ($('v-img')) $('v-img').innerHTML = '<p>' + esc(e.message) + '</p>'; });
     $('v-x').onclick = function () { v.hidden = true; v.innerHTML = ''; };
     if ($('v-suppr')) $('v-suppr').onclick = function () {
-      if (!confirm('Supprimer cette photo ? (elle part dans la corbeille du Drive)')) return;
+      if (!confirm('Supprimer cette photo ?' + (A.demo() ? '' : ' (elle part dans la corbeille du Drive)'))) return;
       A.supprimer(p.id).then(function () { v.hidden = true; v.innerHTML = ''; toast('Photo supprimée'); route(); })
         .catch(function (e) { toast('Erreur : ' + e.message); });
     };
@@ -287,20 +354,19 @@
     window.scrollTo(0, 0);
     if ((m = h.match(/^\/fiche\/(.+)$/))) return ecranFiche(decodeURIComponent(m[1]));
     if (h === '/fiches') return ecranFiches();
-    if (h === '/dossiers') return ecranDossiers();
+    if (h === '/moi') return ecranMoi();
     if ((m = h.match(/^\/dossier\/(.+)$/))) return ecranDossier(decodeURIComponent(m[1]));
-    return ecranAccueil();
+    return ecranDossiers();
   }
   function recharger(msg) {
-    if (!D) app.innerHTML = '<p class="petit centre" style="padding:40px">Chargement…</p>';
-    A.charger().then(function (d) { D = d; if (msg) toast(d.horsLigne ? 'Hors ligne : rien de nouveau' : 'À jour'); route(); A.envoyer(); })
+    if (!D) app.innerHTML = '<p class="mute centre" style="padding:40px">Chargement…</p>';
+    A.charger().then(function (d) { D = d; if (msg) toast(d.horsLigne ? 'Hors réseau : rien de nouveau' : 'Dossiers à jour'); route(); A.envoyer(); })
       .catch(function (e) {
         if (e.code === 'code') { A.deconnecter(); return ecranCode('Code atelier refusé.'); }
-        app.innerHTML = '<main class="connexion"><p class="erreur">Impossible de charger : ' + esc(e.message) + '</p><button class="bouton" id="re">Réessayer</button></main>';
+        app.innerHTML = '<div class="wrap"><div class="vide">Impossible de charger : ' + esc(e.message) + '<br><br><button class="btn" id="re">Réessayer</button></div></div>';
         $('re').onclick = function () { recharger(false); };
       });
   }
   window.addEventListener('hashchange', route);
-  if (filtre && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#/dossiers');
   route();
 })();
