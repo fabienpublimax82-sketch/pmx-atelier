@@ -40,14 +40,18 @@
       return j;
     });
   }
+  // Mode démo : pas d'adresse de serveur → faux serveur intégré (js/simu.js).
+  function demo() { return !C.API && !!window.PMX_SIMU; }
   function get(params, jeton) {
+    if (demo()) return window.PMX_SIMU.get(params, jeton || session().jeton || '');
     verifierUrl();
     var q = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
     return fetch(C.API + '?' + q + '&j=' + encodeURIComponent(jeton || session().jeton || '') + '&_=' + Date.now(), { redirect: 'follow' }).then(lire);
   }
   function post(obj) {
-    verifierUrl();
     obj.j = session().jeton;
+    if (demo()) return window.PMX_SIMU.post(obj);
+    verifierUrl();
     // text/plain : requête « simple », pas de pré-vol CORS (Apps Script ne les gère pas).
     return fetch(C.API, { method: 'POST', body: JSON.stringify(obj), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow' }).then(lire);
   }
@@ -147,7 +151,7 @@
 
   function envoyer() {
     if (enCours) return enCours;
-    if (!C.API || !session().jeton) return Promise.resolve();
+    if ((!C.API && !demo()) || !session().jeton) return Promise.resolve();
     enCours = enAttente().then(function (l) {
       l.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
       var envoyees = 0;
@@ -171,7 +175,7 @@
 
   window.PMX_API = {
     session: session, majSession: majSession, deconnecter: deconnecter,
-    connecter: connecter, charger: charger, photos: photos, image: image, supprimer: supprimer,
+    demo: demo, connecter: connecter, charger: charger, photos: photos, image: image, supprimer: supprimer,
     mettreEnFile: mettreEnFile, enAttente: enAttente, envoyer: envoyer, surChangement: surChangement
   };
 })();

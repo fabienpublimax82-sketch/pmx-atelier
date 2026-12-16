@@ -37,6 +37,7 @@
       (retour ? '<a class="retour" href="' + retour + '" aria-label="Retour">‹</a>' : '<img class="logo" src="img/logo-blanc.png" alt="Publimax">') +
       '<span class="titre-barre">' + esc(titre) + '</span>' +
       '<span class="envoi" id="envoi" hidden></span></header>' +
+      (A.demo() ? '<div class="bandeau-demo">Mode démo : dossiers fictifs, photos gardées sur ce téléphone</div>' : '') +
       (D && D.horsLigne ? '<div class="horsligne">Hors ligne : données du ' + esc(dateFr(D.horsLigne)) + '</div>' : '');
   }
 
@@ -44,6 +45,7 @@
   function ecranCode(msg) {
     app.innerHTML = '<main class="connexion"><img class="logo-grand" src="img/logo.png" alt="Publimax">' +
       '<h1>Atelier</h1>' + (msg ? '<p class="erreur">' + esc(msg) + '</p>' : '') +
+      (A.demo() ? '<p class="info">Mode démo : le code est <b>' + esc(window.PMX_SIMU.CODE) + '</b></p>' : '') +
       '<form id="f"><input id="code" type="password" autocomplete="current-password" placeholder="Code atelier" required>' +
       '<button class="bouton grand">Entrer</button></form></main>';
     $('f').onsubmit = function (e) {
@@ -77,7 +79,8 @@
       '</div>' +
       '<p class="petit"><button class="lien" id="actu">Actualiser</button> · <button class="lien" id="qui">Changer de prénom</button> · ' +
       '<button class="lien" id="sortir">Se déconnecter</button></p>' +
-      '<p class="petit">Version ' + esc(window.PMX_CONFIG.VERSION) + '</p></main>';
+      (A.demo() ? '<p class="petit"><button class="lien" id="raz">Effacer les photos de démo</button></p>' : '') +
+      '<p class="petit">Version ' + esc(window.PMX_CONFIG.VERSION) + (A.demo() ? ' · démo' : '') + ' · <a href="https://fabienpublimax82-sketch.github.io/pmx-hub/">Hub</a></p></main>';
     $('actu').onclick = function () { recharger(true); };
     $('qui').onclick = function () { A.majSession({ prenom: '' }); ecranPrenom(); };
     $('sortir').onclick = function () {
@@ -85,6 +88,9 @@
         if (l.length && !confirm(l.length + ' photo(s) pas encore envoyée(s). Elles partiront à la prochaine connexion. Se déconnecter ?')) return;
         A.deconnecter(); D = null; ecranCode();
       });
+    };
+    if ($('raz')) $('raz').onclick = function () {
+      if (confirm('Effacer toutes les photos de démo de ce téléphone ?')) window.PMX_SIMU.toutEffacer().then(function () { toast('Photos de démo effacées'); });
     };
     majEnvoi();
   }
@@ -195,7 +201,7 @@
     var ici = location.hash;
     A.photos(d.reference).then(function (l) {
       if (location.hash !== ici || !$('photos')) return;
-      $('titre-photos').textContent = l.length + ' photo' + (l.length > 1 ? 's' : '') + ' sur le Drive';
+      $('titre-photos').textContent = l.length + ' photo' + (l.length > 1 ? 's' : '') + (A.demo() ? ' (démo, sur ce téléphone)' : ' sur le Drive');
       $('photos').innerHTML = l.length ? '<div class="galerie">' + l.map(function (p) {
         return '<button class="vignette" data-id="' + esc(p.id) + '"><span class="img"></span><span class="leg">' + esc(p.auteur) + ' · ' + esc(dateFr(p.date)) + '</span></button>';
       }).join('') + '</div>' : '<p class="petit">Pas encore de photo pour ce dossier.</p>';
